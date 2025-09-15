@@ -2,7 +2,7 @@
 
 #include "ofMain.h"
 
-#include "boost/optional.hpp"
+#include <optional>
 
 class ofxAsync {
 private:
@@ -54,5 +54,5 @@ public:
     static void stopAll(bool wait_until_stop=true);
     static void waitFor(int thread_id);
     static void waitForAll();
-    static boost::optional<shared_ptr<ofThread>> getThread(int thread_id);
+    static std::optional<shared_ptr<ofThread>> getThread(int thread_id);
 };
