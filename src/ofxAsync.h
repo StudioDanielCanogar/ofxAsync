@@ -1,8 +1,14 @@
 #pragma once
 
-#include "ofMain.h"
-
 #include <optional>
+#include <queue>
+#include <condition_variable>
+#include <atomic>
+#include <mutex>
+#include <vector>
+#include <map>
+#include "ofThread.h"
+#include "ofEvent.h"
 
 class ofxAsync {
 private:
@@ -13,46 +19,60 @@ private:
             ofxAsync::stopAll();
         }
     };
-    
-    class AsyncRunner: public ofThread {
-    public:
-        void setup(std::function<void()> _func){
-            this->func = _func;
-        }
-        
-        void threadedFunction(){
-            this->func();
-        }
-        
+
+    enum class TaskStatus {
+        Queued,
+        Running,
+        Finished,
+        Canceled
+    };
+
+    struct TaskState {
+        std::mutex mutex;
+        std::condition_variable cv;
+        TaskStatus status = TaskStatus::Queued;
+    };
+
+    struct Task {
+        int id = 0;
+        bool usesArg = false;
         std::function<void()> func;
+        std::function<void(ofThread*)> funcWithArg;
+        std::function<void()> onComplete;
     };
-    
-    class AsyncRunnerWithArg: public ofThread {
+
+    class Worker : public ofThread, public std::enable_shared_from_this<Worker> {
     public:
-        void setup(std::function<void(ofThread*)> _func){
-            this->func = _func;
-        }
-        
-        void threadedFunction(){
-            this->func(this);
-        }
-        
-        std::function<void(ofThread*)> func;
+        void threadedFunction() override;
     };
-    
-    static std::map<int, shared_ptr<ofThread> > runners;
+
+    static std::vector<std::shared_ptr<Worker>> workers;
+    static std::queue<Task> taskQueue;
+    static std::map<int, std::shared_ptr<TaskState>> tasks;
+    static std::map<int, std::weak_ptr<Worker>> runningWorkers;
+    static std::mutex queueMutex;
+    static std::condition_variable queueCv;
+    static std::atomic<bool> shuttingDown;
+    static std::atomic<bool> initialized;
+    static std::atomic<int> threadIdMax;
     static AsyncExit asyncExit;
-    static int thread_id_max;
-    
+    inline static ofEventListener loopListener;
+
+    static void ensureInitialized();
+    static void removeQueuedTask(int threadId);
+
 public:
+    static void init(size_t thread_count = 0);
     static int run(std::function<void()> func);
+    static int run(std::function<void()> func, std::function<void()> on_complete);
     static int run(std::function<void(ofThread*)> func);
+    static int run(std::function<void(ofThread*)> func, std::function<void()> on_complete);
     static void update();
-    static bool exists(int thread_id);
-    static bool isRunning(int thread_id);
-    static void stop(int thread_id, bool wait_until_stop=true);
+    static bool exists(int threadId);
+    static bool isRunning(int threadId);
+    static void stop(int threadId, bool wait_until_stop=true);
     static void stopAll(bool wait_until_stop=true);
-    static void waitFor(int thread_id);
+    static void waitFor(int threadId);
     static void waitForAll();
-    static std::optional<shared_ptr<ofThread>> getThread(int thread_id);
+    static std::optional<std::shared_ptr<ofThread>> getThread(int threadId);
 };
